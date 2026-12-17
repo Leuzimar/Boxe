@@ -3,83 +3,167 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Webcam Ring Boxing</title>
+  <title>Ring Boxing 3D — Webcam</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      background: #0d1117;
+      background: #07090d;
       color: #fff;
       font-family: system-ui, -apple-system, sans-serif;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
       overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+      user-select: none;
     }
-    .game-container {
-      position: relative;
-      width: min(96vw, 960px);
-      aspect-ratio: 16 / 9;
-      border-radius: 14px;
-      overflow: hidden;
-      background: #161b22;
-      box-shadow: 0 20px 60px rgba(0,0,0,0.65);
-      border: 2px solid #30363d;
-    }
-    video, canvas {
-      position: absolute;
+    #scene {
+      position: fixed;
       inset: 0;
       width: 100%;
       height: 100%;
+      display: block;
+    }
+    /* Mini preview espelhado da webcam */
+    #webcamWrap {
+      position: fixed;
+      bottom: 14px;
+      right: 14px;
+      width: 200px;
+      aspect-ratio: 16 / 9;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 2px solid rgba(255,255,255,0.22);
+      background: #000;
+      z-index: 15;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+    }
+    #webcam {
+      width: 100%;
+      height: 100%;
       object-fit: cover;
-    }
-    video {
       transform: scaleX(-1);
-      opacity: 0.28;
     }
-    .hud {
+    #poseStatus {
       position: absolute;
-      top: 12px;
+      bottom: 4px;
+      left: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(0,0,0,0.65);
+    }
+
+    /* HUD superior com barras de vida */
+    .hud {
+      position: fixed;
+      top: 14px;
       left: 16px;
       right: 16px;
-      display: flex;
-      justify-content: space-between;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 16px;
       align-items: center;
+      z-index: 12;
       pointer-events: none;
-      z-index: 10;
-      text-shadow: 0 2px 6px rgba(0,0,0,0.8);
     }
-    .badge {
-      background: rgba(13, 17, 23, 0.78);
-      padding: 8px 14px;
-      border-radius: 10px;
-      font-weight: 700;
-      font-size: 1rem;
-      border: 1px solid rgba(255,255,255,0.12);
+    .fighter-hud {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
     }
-    .overlay {
-      position: absolute;
+    .fighter-hud.right { align-items: flex-end; }
+    .fighter-label {
+      font-size: 0.85rem;
+      font-weight: 800;
+      letter-spacing: 0.8px;
+      text-shadow: 0 2px 6px rgba(0,0,0,0.9);
+    }
+    .hp-track {
+      width: 100%;
+      max-width: 340px;
+      height: 18px;
+      background: rgba(0,0,0,0.65);
+      border: 2px solid rgba(255,255,255,0.25);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .hp-fill {
+      height: 100%;
+      width: 100%;
+      transition: width 0.12s ease-out;
+    }
+    #playerHp { background: linear-gradient(90deg, #2ea043, #56d364); }
+    #enemyHp { background: linear-gradient(90deg, #ff4d4f, #ff8787); margin-left: auto; }
+
+    .center-hud {
+      text-align: center;
+      background: rgba(13,17,23,0.82);
+      border: 2px solid rgba(255,255,255,0.18);
+      border-radius: 12px;
+      padding: 6px 18px;
+      min-width: 112px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+    }
+    #timer { font-size: 1.5rem; font-weight: 900; line-height: 1.1; }
+    #scoreText { font-size: 0.78rem; color: #ffd43b; font-weight: 700; }
+
+    /* Feedback central (ATAQUE, ESQUIVA, BLOQUEIO, KO) */
+    #callout {
+      position: fixed;
+      top: 22%;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: clamp(1.3rem, 3.2vw, 2.3rem);
+      font-weight: 900;
+      letter-spacing: 1px;
+      text-shadow: 0 4px 16px rgba(0,0,0,0.95);
+      z-index: 14;
+      pointer-events: none;
+      text-align: center;
+      opacity: 0;
+      transition: opacity 0.12s;
+    }
+    #callout.show { opacity: 1; }
+
+    /* Flash de dano / guarda nas bordas */
+    #screenFlash {
+      position: fixed;
       inset: 0;
-      background: rgba(13, 17, 23, 0.88);
+      pointer-events: none;
+      z-index: 11;
+      opacity: 0;
+      transition: opacity 0.12s;
+    }
+
+    /* Overlay inicial / fim de round */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle at center, rgba(20,25,35,0.86), rgba(7,9,13,0.96));
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: 14px;
-      z-index: 20;
+      z-index: 30;
       text-align: center;
       padding: 20px;
     }
-    .overlay h1 { font-size: 2rem; color: #ff4d4f; letter-spacing: 1px; }
-    .overlay p { max-width: 480px; color: #c9d1d9; line-height: 1.5; }
-    .diff-group {
-      display: flex;
-      gap: 10px;
-      margin: 4px 0;
+    .overlay h1 {
+      font-size: clamp(2rem, 4.5vw, 3rem);
+      color: #ff4d4f;
+      letter-spacing: 2px;
+      text-shadow: 0 6px 24px rgba(255,77,79,0.35);
     }
+    .overlay p {
+      max-width: 520px;
+      color: #c9d1d9;
+      line-height: 1.5;
+      font-size: 0.98rem;
+    }
+    .diff-group { display: flex; gap: 10px; margin-top: 4px; }
     .diff-btn {
-      background: #21262d;
+      background: #161b22;
       color: #c9d1d9;
       border: 2px solid #30363d;
       padding: 8px 18px;
@@ -87,23 +171,23 @@
       font-size: 0.95rem;
       font-weight: 700;
       cursor: pointer;
-      transition: all 0.15s;
     }
-    .diff-btn:hover { border-color: #8b949e; color: #fff; }
     .diff-btn.active[data-diff="easy"] { background: #1a472a; border-color: #2ea043; color: #fff; }
     .diff-btn.active[data-diff="medium"] { background: #4d3800; border-color: #d29922; color: #fff; }
     .diff-btn.active[data-diff="hard"] { background: #5a1e1e; border-color: #ff4d4f; color: #fff; }
+
     .start-btn {
       background: #ff4d4f;
       color: #fff;
       border: none;
-      padding: 12px 30px;
+      padding: 14px 36px;
       border-radius: 10px;
-      font-size: 1.05rem;
-      font-weight: 700;
+      font-size: 1.1rem;
+      font-weight: 800;
+      letter-spacing: 0.5px;
       cursor: pointer;
       transition: transform 0.1s, background 0.2s;
-      margin-top: 4px;
+      margin-top: 6px;
     }
     .start-btn:hover { background: #ff6b6d; transform: scale(1.03); }
     .start-btn:disabled { background: #484f58; cursor: not-allowed; }
@@ -112,86 +196,118 @@
 </head>
 <body>
 
-  <div class="game-container">
-    <video id="webcam" autoplay playsinline muted></video>
-    <canvas id="canvas"></canvas>
+  <canvas id="scene"></canvas>
+  <div id="screenFlash"></div>
 
-    <div class="hud">
-      <div class="badge">🥊 Pontos: <span id="score">0</span></div>
-      <div class="badge">⏱️ <span id="timer">60</span>s</div>
-      <div class="badge">🔥 Combo: <span id="combo">0</span>x</div>
-      <div class="badge" id="diffBadge">🟡 Médio</div>
+  <div class="hud">
+    <div class="fighter-hud">
+      <div class="fighter-label">🥊 VOCÊ <span id="playerState"></span></div>
+      <div class="hp-track"><div id="playerHp" class="hp-fill"></div></div>
     </div>
-
-    <div id="overlay" class="overlay">
-      <h1>RING BOXING</h1>
-      <p>
-        Fique a cerca de 1,5m a 2m da câmera com boa iluminação.<br>
-        Acerte os alvos no <b>boneco de sparring</b> e traga as mãos perto do rosto para <b>defender</b> quando ele armar o golpe!
-      </p>
-
-      <div class="diff-group" role="group" aria-label="Dificuldade">
-        <button class="diff-btn" data-diff="easy">🟢 Fácil</button>
-        <button class="diff-btn active" data-diff="medium">🟡 Médio</button>
-        <button class="diff-btn" data-diff="hard">🔴 Difícil</button>
-      </div>
-      <small id="diffDesc" style="color:#8b949e;">Ritmo equilibrado • Ataques em 1.4s</small>
-
-      <button id="startBtn" class="start-btn" disabled>Carregando IA...</button>
-      <small id="statusText" style="color:#8b949e;">Inicializando MediaPipe Pose Landmarker...</small>
+    <div class="center-hud">
+      <div id="timer">90</div>
+      <div id="scoreText">0 PTS • 0x</div>
+    </div>
+    <div class="fighter-hud right">
+      <div class="fighter-label">ADVERSÁRIO 🤖</div>
+      <div class="hp-track"><div id="enemyHp" class="hp-fill"></div></div>
     </div>
   </div>
 
+  <div id="callout"></div>
+
+  <div id="webcamWrap">
+    <video id="webcam" autoplay playsinline muted></video>
+    <div id="poseStatus">Aguardando IA...</div>
+  </div>
+
+  <div id="overlay" class="overlay">
+    <h1>RING BOXING 3D</h1>
+    <p>
+      Fique a <b>1,5m – 2m</b> da webcam em local bem iluminado.<br>
+      Dê <b>socos rápidos</b> nos alvos brilhantes da cabeça e corpo do boneco 3D.<br>
+      Quando ele armar o golpe: <b>subas as mãos ao rosto</b> (guarda) ou <b>incline para o lado</b> (esquiva)!
+    </p>
+
+    <div class="diff-group">
+      <button class="diff-btn" data-diff="easy">🟢 Fácil</button>
+      <button class="diff-btn active" data-diff="medium">🟡 Médio</button>
+      <button class="diff-btn" data-diff="hard">🔴 Difícil</button>
+    </div>
+    <small id="diffDesc" style="color:#8b949e;">Ritmo equilibrado • Ataques em 1.35s</small>
+
+    <button id="startBtn" class="start-btn" disabled>Carregando IA...</button>
+    <small id="statusText" style="color:#8b949e;">Inicializando MediaPipe Pose Landmarker...</small>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+
   <script type="module">
+    import * as THREE from "three";
     import {
       FilesetResolver,
       PoseLandmarker
     } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
+    // ---------------- UI ----------------
+    const canvas = document.getElementById("scene");
     const video = document.getElementById("webcam");
-    const canvas = document.getElementById("canvas");
-    const ctx = canvas.getContext("2d");
+    const poseStatus = document.getElementById("poseStatus");
     const overlay = document.getElementById("overlay");
     const startBtn = document.getElementById("startBtn");
     const statusText = document.getElementById("statusText");
-    const scoreEl = document.getElementById("score");
+    const playerHpEl = document.getElementById("playerHp");
+    const enemyHpEl = document.getElementById("enemyHp");
+    const playerStateEl = document.getElementById("playerState");
     const timerEl = document.getElementById("timer");
-    const comboEl = document.getElementById("combo");
-    const diffBadge = document.getElementById("diffBadge");
+    const scoreTextEl = document.getElementById("scoreText");
+    const calloutEl = document.getElementById("callout");
+    const screenFlash = document.getElementById("screenFlash");
     const diffDesc = document.getElementById("diffDesc");
     const diffButtons = document.querySelectorAll(".diff-btn");
 
-    // Configurações dos níveis de dificuldade
     const DIFFICULTIES = {
       easy: {
         label: "🟢 Fácil",
-        desc: "Alvos maiores • Mais tempo (2.6s) • Ataques lentos",
+        desc: "Alvos longos (2.6s) • Ataques lentos • Dano menor",
         targetLife: 2.6,
-        targetRadius: 52,
-        attackChance: 0.18,
-        attackTime: 1.9,
-        minPunchSpeedFactor: 0.28,
-        scoreMult: 1
+        attackChance: 0.2,
+        attackTime: 1.75,
+        enemyDamage: 10,
+        playerDamage: 14,
+        minPunchSpeed: 1.35,
+        scoreMult: 1,
+        helmetColor: 0x2b8a3e
       },
       medium: {
         label: "🟡 Médio",
-        desc: "Ritmo equilibrado • Ataques em 1.4s",
+        desc: "Ritmo equilibrado • Ataques em 1.35s",
         targetLife: 2.0,
-        targetRadius: 44,
-        attackChance: 0.26,
-        attackTime: 1.4,
-        minPunchSpeedFactor: 0.35,
-        scoreMult: 1
+        attackChance: 0.28,
+        attackTime: 1.35,
+        enemyDamage: 14,
+        playerDamage: 12,
+        minPunchSpeed: 1.65,
+        scoreMult: 1,
+        helmetColor: 0x1c7ed6
       },
       hard: {
         label: "🔴 Difícil",
-        desc: "Alvos menores e rápidos (1.45s) • Pontos 1.5x",
+        desc: "Rápido e agressivo (1.0s) • Pontos 1.5x",
         targetLife: 1.45,
-        targetRadius: 36,
-        attackChance: 0.35,
-        attackTime: 1.05,
-        minPunchSpeedFactor: 0.42,
-        scoreMult: 1.5
+        attackChance: 0.36,
+        attackTime: 1.0,
+        enemyDamage: 18,
+        playerDamage: 10,
+        minPunchSpeed: 1.9,
+        scoreMult: 1.5,
+        helmetColor: 0xc92a2a
       }
     };
 
@@ -201,47 +317,20 @@
         diffButtons.forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         currentDiff = btn.dataset.diff;
-        diffBadge.textContent = DIFFICULTIES[currentDiff].label;
         diffDesc.textContent = DIFFICULTIES[currentDiff].desc;
+        if (helmetMat) helmetMat.color.setHex(DIFFICULTIES[currentDiff].helmetColor);
       });
     });
 
-    let poseLandmarker = null;
-    let running = false;
-    let lastVideoTime = -1;
-
-    // Estado do jogo
-    let score = 0;
-    let combo = 0;
-    let timeLeft = 60;
-    let timerInterval = null;
-    let targets = [];
-    let effects = [];
-    let incomingAttack = null;
-    let screenShake = 0;
-
-    // Estado físico do boneco de sparring
-    const dummy = {
-      tiltX: 0,
-      tiltVel: 0,
-      recoilY: 0,
-      headHitX: 0,
-      headHitY: 0,
-      hitFlash: 0,
-      stunTimer: 0
-    };
-
-    const prevHands = { left: null, right: null };
-
-    // Audio via Web Audio API
+    // ---------------- Áudio (Web Audio API) ----------------
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    function playTone(freq, duration = 0.09, type = "triangle", gainVal = 0.25) {
+    function playTone(freq, duration = 0.09, type = "triangle", gainVal = 0.22, endFreq = 45) {
       if (audioCtx.state === "suspended") audioCtx.resume();
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.type = type;
       osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(40, audioCtx.currentTime + duration);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, audioCtx.currentTime + duration);
       gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
       osc.connect(gain);
@@ -249,7 +338,388 @@
       osc.start();
       osc.stop(audioCtx.currentTime + duration);
     }
+    function playBell() {
+      playTone(880, 0.7, "sine", 0.25, 860);
+      playTone(1320, 0.55, "sine", 0.12, 1300);
+    }
 
+    // ---------------- Three.js Scene ----------------
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0e14);
+    scene.fog = new THREE.Fog(0x0b0e14, 7, 22);
+
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 60);
+    const baseCamPos = new THREE.Vector3(0, 1.85, 2.35);
+    camera.position.copy(baseCamPos);
+    camera.lookAt(0, 1.55, -0.8);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    // Iluminação de arena
+    scene.add(new THREE.HemisphereLight(0x8bb4ff, 0x20242c, 0.65));
+
+    const spotMain = new THREE.SpotLight(0xfff5e0, 42, 24, Math.PI / 4, 0.45, 1.2);
+    spotMain.position.set(0, 7.5, 2.0);
+    spotMain.castShadow = true;
+    spotMain.shadow.mapSize.set(1024, 1024);
+    scene.add(spotMain);
+
+    const rimLeft = new THREE.PointLight(0x00e5ff, 12, 12);
+    rimLeft.position.set(-4, 3.2, -2);
+    scene.add(rimLeft);
+
+    const rimRight = new THREE.PointLight(0xff4d4f, 12, 12);
+    rimRight.position.set(4, 3.2, -2);
+    scene.add(rimRight);
+
+    // ---------------- Ringue ----------------
+    const ringMat = new THREE.MeshStandardMaterial({ color: 0x222a38, roughness: 0.85 });
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.5, 7.2), ringMat);
+    floor.position.set(0, -0.25, -0.5);
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Lona azul central
+    const matDecal = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.6, 5.6),
+      new THREE.MeshStandardMaterial({ color: 0x1a365d, roughness: 0.9 })
+    );
+    matDecal.rotation.x = -Math.PI / 2;
+    matDecal.position.set(0, 0.01, -0.5);
+    matDecal.receiveShadow = true;
+    scene.add(matDecal);
+
+    // 4 Postes e cordas
+    const postPositions = [
+      [-3.3, -3.8, 0xff4d4f],
+      [ 3.3, -3.8, 0x1c7ed6],
+      [-3.3,  2.8, 0xe9ecef],
+      [ 3.3,  2.8, 0xe9ecef]
+    ];
+    postPositions.forEach(([x, z, col]) => {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.11, 2.0, 16),
+        new THREE.MeshStandardMaterial({ color: col, metalness: 0.35, roughness: 0.45 })
+      );
+      post.position.set(x, 1.0, z);
+      post.castShadow = true;
+      scene.add(post);
+    });
+
+    const ropeHeights = [0.65, 1.15, 1.65];
+    const ropeColors = [0xff4d4f, 0xf8f9fa, 0x1c7ed6];
+    ropeHeights.forEach((y, idx) => {
+      const rMat = new THREE.MeshStandardMaterial({ color: ropeColors[idx], roughness: 0.6 });
+      // Fundo
+      const backRope = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 6.6, 8), rMat);
+      backRope.rotation.z = Math.PI / 2;
+      backRope.position.set(0, y, -3.8);
+      scene.add(backRope);
+      // Laterais
+      [-3.3, 3.3].forEach((x) => {
+        const sideRope = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 6.6, 8), rMat);
+        sideRope.rotation.x = Math.PI / 2;
+        sideRope.position.set(x, y, -0.5);
+        scene.add(sideRope);
+      });
+    });
+
+    // ---------------- Boneco 3D Articulado ----------------
+    const boxerRoot = new THREE.Group();
+    boxerRoot.position.set(0, 0, -1.15);
+    scene.add(boxerRoot);
+
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd9a077, roughness: 0.65 });
+    const shortsMat = new THREE.MeshStandardMaterial({ color: 0x181c24, roughness: 0.7 });
+    const gloveMatEnemy = new THREE.MeshStandardMaterial({ color: 0xe03131, roughness: 0.35, metalness: 0.1 });
+    const helmetMat = new THREE.MeshStandardMaterial({ color: DIFFICULTIES.medium.helmetColor, roughness: 0.4, metalness: 0.15 });
+    const waistMat = new THREE.MeshStandardMaterial({ color: 0xfcc419, roughness: 0.5 });
+
+    // Pernas e base
+    [-0.22, 0.22].forEach((lx) => {
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.62, 6, 12), shortsMat);
+      leg.position.set(lx, 0.45, 0);
+      leg.castShadow = true;
+      boxerRoot.add(leg);
+    });
+
+    // Grupo do tronco (inclina quando leva soco)
+    const torsoGroup = new THREE.Group();
+    torsoGroup.position.set(0, 0.88, 0);
+    boxerRoot.add(torsoGroup);
+
+    const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.18, 0.36), waistMat);
+    pelvis.castShadow = true;
+    torsoGroup.add(pelvis);
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.30, 0.52, 8, 16), skinMat);
+    torso.position.set(0, 0.44, 0);
+    torso.scale.set(1.08, 1.0, 0.78);
+    torso.castShadow = true;
+    torsoGroup.add(torso);
+
+    // Colete/peitoral de treino
+    const vest = new THREE.Mesh(
+      new THREE.BoxGeometry(0.64, 0.50, 0.44),
+      new THREE.MeshStandardMaterial({ color: 0xc92a2a, roughness: 0.55 })
+    );
+    vest.position.set(0, 0.46, 0.02);
+    vest.castShadow = true;
+    torsoGroup.add(vest);
+
+    // Cabeça
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.96, 0.02);
+    torsoGroup.add(headGroup);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 20), skinMat);
+    head.scale.set(0.95, 1.08, 0.98);
+    head.castShadow = true;
+    headGroup.add(head);
+
+    const helmet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.258, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      helmetMat
+    );
+    helmet.position.set(0, 0.03, -0.01);
+    helmet.castShadow = true;
+    headGroup.add(helmet);
+
+    // Olhos
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+    [-0.08, 0.08].forEach((ex) => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), eyeMat);
+      eye.position.set(ex, 0.03, 0.22);
+      headGroup.add(eye);
+    });
+
+    // Braços / Luvas do adversário
+    function createEnemyArm(side) {
+      const armGroup = new THREE.Group();
+      armGroup.position.set(side * 0.44, 0.62, 0.08);
+      const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.36, 6, 12), skinMat);
+      upper.position.set(0, -0.18, 0.16);
+      upper.rotation.x = Math.PI * 0.35;
+      upper.castShadow = true;
+      armGroup.add(upper);
+
+      const glove = new THREE.Mesh(new THREE.SphereGeometry(0.165, 16, 16), gloveMatEnemy.clone());
+      glove.position.set(-side * 0.08, -0.06, 0.46);
+      glove.castShadow = true;
+      armGroup.add(glove);
+
+      torsoGroup.add(armGroup);
+      return { armGroup, glove };
+    }
+    const enemyLeftArm = createEnemyArm(-1);
+    const enemyRightArm = createEnemyArm(1);
+
+    // ---------------- Alvo 3D brilhante ----------------
+    const targetRingMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide
+    });
+    const targetMesh = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 12, 32), targetRingMat);
+    targetMesh.visible = false;
+    scene.add(targetMesh);
+
+    // ---------------- Luvas 3D do Jogador ----------------
+    const playerGloveMat = new THREE.MeshStandardMaterial({ color: 0xf8f9fa, roughness: 0.35, metalness: 0.15 });
+    const playerLeftGlove = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 18), playerGloveMat.clone());
+    const playerRightGlove = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 18), playerGloveMat.clone());
+    playerLeftGlove.position.set(-0.55, 1.35, 1.15);
+    playerRightGlove.position.set(0.55, 1.35, 1.15);
+    scene.add(playerLeftGlove, playerRightGlove);
+
+    // ---------------- Partículas 3D de impacto ----------------
+    const particles = [];
+    function spawnSparks(pos, colorHex = 0xffd43b, count = 14) {
+      const geo = new THREE.SphereGeometry(0.035, 6, 6);
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      for (let i = 0; i < count; i++) {
+        const p = new THREE.Mesh(geo, mat);
+        p.position.copy(pos);
+        p.userData = {
+          vel: new THREE.Vector3(
+            (Math.random() - 0.5) * 4.5,
+            (Math.random() - 0.2) * 4.2,
+            (Math.random() - 0.5) * 3.5
+          ),
+          life: 0.42
+        };
+        scene.add(p);
+        particles.push(p);
+      }
+    }
+
+    // ---------------- Estado do Jogo ----------------
+    let poseLandmarker = null;
+    let running = false;
+    let lastVideoTime = -1;
+    let score = 0;
+    let combo = 0;
+    let timeLeft = 90;
+    let playerHp = 100;
+    let enemyHp = 100;
+    let timerInterval = null;
+    let screenShake = 0;
+    let calloutTimeout = null;
+
+    let activeTarget = null;    // { zone, pos, life, maxLife }
+    let incomingAttack = null;  // { side, timer, maxTimer }
+
+    // Física do boneco
+    const dummyPhys = {
+      tiltZ: 0, tiltVelZ: 0,
+      tiltX: 0, tiltVelX: 0,
+      headPitch: 0, headYaw: 0,
+      hitFlash: 0,
+      koProgress: 0,
+      isKO: false
+    };
+
+    const prevHandPos = {
+      left: new THREE.Vector3(),
+      right: new THREE.Vector3(),
+      hasPrev: false
+    };
+
+    function showCallout(text, color = "#ffd43b", duration = 900) {
+      calloutEl.textContent = text;
+      calloutEl.style.color = color;
+      calloutEl.classList.add("show");
+      if (calloutTimeout) clearTimeout(calloutTimeout);
+      calloutTimeout = setTimeout(() => calloutEl.classList.remove("show"), duration);
+    }
+
+    function flashScreen(color = "rgba(255,77,79,0.45)") {
+      screenFlash.style.background = color;
+      screenFlash.style.opacity = "1";
+      setTimeout(() => (screenFlash.style.opacity = "0"), 130);
+    }
+
+    function updateHUD() {
+      playerHpEl.style.width = `${Math.max(0, playerHp)}%`;
+      enemyHpEl.style.width = `${Math.max(0, enemyHp)}%`;
+      timerEl.textContent = timeLeft;
+      scoreTextEl.textContent = `${score} PTS • ${combo}x`;
+    }
+
+    function spawnTarget() {
+      const cfg = DIFFICULTIES[currentDiff];
+      const spots = [
+        { zone: "head", x: -0.26, y: 1.88, z: -0.82, color: 0x00e5ff, label: "JAB" },
+        { zone: "head", x:  0.26, y: 1.88, z: -0.82, color: 0x00e5ff, label: "DIRETO" },
+        { zone: "head", x:  0.00, y: 1.94, z: -0.78, color: 0xff4d4f, label: "CRUZADO" },
+        { zone: "body", x: -0.32, y: 1.32, z: -0.76, color: 0xffb703, label: "GANCHO" },
+        { zone: "body", x:  0.32, y: 1.32, z: -0.76, color: 0xffb703, label: "GANCHO" }
+      ];
+      const pick = spots[Math.floor(Math.random() * spots.length)];
+      activeTarget = {
+        ...pick,
+        pos: new THREE.Vector3(pick.x, pick.y, pick.z),
+        life: cfg.targetLife,
+        maxLife: cfg.targetLife
+      };
+      targetMesh.position.copy(activeTarget.pos);
+      targetRingMat.color.setHex(pick.color);
+      targetMesh.visible = true;
+    }
+
+    function spawnIncomingAttack() {
+      const cfg = DIFFICULTIES[currentDiff];
+      incomingAttack = {
+        side: Math.random() < 0.5 ? -1 : 1,
+        timer: cfg.attackTime,
+        maxTimer: cfg.attackTime
+      };
+      showCallout("⚠️ GUARDA OU ESQUIVA!", "#ff4d4f", cfg.attackTime * 1000);
+    }
+
+    function hitDummy(zone, side) {
+      const cfg = DIFFICULTIES[currentDiff];
+      enemyHp = Math.max(0, enemyHp - cfg.playerDamage);
+      combo++;
+      const pts = Math.round((100 + combo * 15) * cfg.scoreMult);
+      score += pts;
+      dummyPhys.hitFlash = 0.14;
+      screenShake = zone === "head" ? 0.14 : 0.08;
+
+      if (zone === "head") {
+        dummyPhys.tiltVelZ += side * 3.8;
+        dummyPhys.tiltVelX -= 2.8;
+        dummyPhys.headYaw = side * 0.45;
+        dummyPhys.headPitch = -0.35;
+      } else {
+        dummyPhys.tiltVelX -= 3.2;
+      }
+
+      spawnSparks(activeTarget.pos, activeTarget.color, 16);
+      playTone(zone === "head" ? 240 : 145, 0.1, "sawtooth", 0.25);
+      showCallout(`${activeTarget.label}! +${pts}`, "#00ff88", 650);
+
+      activeTarget = null;
+      targetMesh.visible = false;
+      updateHUD();
+
+      if (enemyHp <= 0) {
+        dummyPhys.isKO = true;
+        playBell();
+        showCallout("🏆 NOCAUTE (KO)!", "#ffd43b", 2200);
+        setTimeout(() => endGame("VOCÊ VENCEU POR KO!"), 1200);
+      }
+    }
+
+    function resetGame() {
+      score = 0;
+      combo = 0;
+      timeLeft = 90;
+      playerHp = 100;
+      enemyHp = 100;
+      activeTarget = null;
+      incomingAttack = null;
+      targetMesh.visible = false;
+      dummyPhys.tiltZ = 0; dummyPhys.tiltVelZ = 0;
+      dummyPhys.tiltX = 0; dummyPhys.tiltVelX = 0;
+      dummyPhys.headPitch = 0; dummyPhys.headYaw = 0;
+      dummyPhys.hitFlash = 0;
+      dummyPhys.isKO = false;
+      dummyPhys.koProgress = 0;
+      boxerRoot.rotation.x = 0;
+      boxerRoot.position.y = 0;
+      helmetMat.color.setHex(DIFFICULTIES[currentDiff].helmetColor);
+      updateHUD();
+
+      if (timerInterval) clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        if (!running) return;
+        timeLeft--;
+        updateHUD();
+        if (timeLeft <= 0) {
+          playBell();
+          endGame(enemyHp < playerHp ? "VITÓRIA POR PONTOS!" : "FIM DE ROUND!");
+        }
+      }, 1000);
+    }
+
+    function endGame(title) {
+      running = false;
+      clearInterval(timerInterval);
+      overlay.classList.remove("hidden");
+      overlay.querySelector("h1").textContent = title;
+      overlay.querySelector("p").innerHTML =
+        `Nível: <b>${DIFFICULTIES[currentDiff].label}</b><br>Pontuação final: <b>${score} pontos</b>`;
+      startBtn.textContent = "Lutar Novamente";
+      statusText.textContent = "Pronto para o próximo round?";
+    }
+
+    // ---------------- MediaPipe ----------------
     async function initAI() {
       try {
         const vision = await FilesetResolver.forVisionTasks(
@@ -264,486 +734,258 @@
           runningMode: "VIDEO",
           numPoses: 1
         });
-        statusText.textContent = "IA pronta! Escolha a dificuldade e clique para lutar.";
-        startBtn.textContent = "Começar Round";
+        statusText.textContent = "IA pronta! Escolha a dificuldade e clique em Lutar.";
+        startBtn.textContent = "Começar Luta";
         startBtn.disabled = false;
-      } catch (err) {
-        console.error(err);
-        statusText.textContent = "Erro ao carregar o modelo de IA. Verifique sua conexão.";
+        poseStatus.textContent = "IA pronta";
+      } catch (e) {
+        console.error(e);
+        statusText.textContent = "Erro ao carregar MediaPipe. Verifique a internet.";
       }
     }
 
     async function startCamera() {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 960, height: 540, facingMode: "user" },
+        video: { width: 640, height: 360, facingMode: "user" },
         audio: false
       });
       video.srcObject = stream;
-      return new Promise((resolve) => {
-        video.onloadedmetadata = () => {
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-          resolve();
-        };
-      });
+      return new Promise((res) => (video.onloadedmetadata = res));
     }
 
-    function spawnTarget() {
-      const cfg = DIFFICULTIES[currentDiff];
-      const cx = canvas.width * 0.5;
-      const cy = canvas.height * 0.5;
-      const scale = Math.min(canvas.width, canvas.height) / 540;
-
-      const spots = [
-        { dx: -52 * scale, dy: -120 * scale, label: "JAB", color: "#00e5ff", zone: "head", dir: 1 },
-        { dx:  52 * scale, dy: -120 * scale, label: "DIRETO", color: "#00e5ff", zone: "head", dir: -1 },
-        { dx:   0 * scale, dy: -135 * scale, label: "CRUZADO", color: "#ff4d4f", zone: "head", dir: 0 },
-        { dx: -58 * scale, dy:   15 * scale, label: "GANCHO", color: "#ffb703", zone: "body", dir: 1 },
-        { dx:  58 * scale, dy:   15 * scale, label: "GANCHO", color: "#ffb703", zone: "body", dir: -1 }
-      ];
-      const pick = spots[Math.floor(Math.random() * spots.length)];
-      targets.push({
-        x: cx + pick.dx,
-        y: cy + pick.dy,
-        r: cfg.targetRadius * scale,
-        label: pick.label,
-        color: pick.color,
-        zone: pick.zone,
-        dir: pick.dir,
-        life: cfg.targetLife,
-        maxLife: cfg.targetLife
-      });
-    }
-
-    function spawnIncomingAttack() {
-      const cfg = DIFFICULTIES[currentDiff];
-      incomingAttack = {
-        side: Math.random() < 0.5 ? -1 : 1,
-        timer: cfg.attackTime,
-        maxTimer: cfg.attackTime
-      };
-    }
-
-    function addEffect(x, y, text, color) {
-      effects.push({ x, y, text, color, life: 0.65 });
-    }
-
-    function hitDummy(zone, dir) {
-      dummy.hitFlash = 0.16;
-      dummy.stunTimer = 0.45;
-      screenShake = zone === "head" ? 9 : 6;
-      if (zone === "head") {
-        const push = dir === 0 ? (Math.random() < 0.5 ? 1 : -1) : dir;
-        dummy.tiltVel += push * 4.5;
-        dummy.headHitX = push * 26;
-        dummy.headHitY = -12;
-      } else {
-        dummy.tiltVel += dir * 2.5;
-        dummy.recoilY = 22;
-      }
-    }
-
-    function updateDummy(dt) {
-      const k = 45;
-      const damp = 7.5;
-      const accel = -k * dummy.tiltX - damp * dummy.tiltVel;
-      dummy.tiltVel += accel * dt;
-      dummy.tiltX += dummy.tiltVel * dt;
-
-      dummy.recoilY *= Math.pow(0.01, dt);
-      dummy.headHitX *= Math.pow(0.005, dt);
-      dummy.headHitY *= Math.pow(0.005, dt);
-      dummy.hitFlash = Math.max(0, dummy.hitFlash - dt);
-      dummy.stunTimer = Math.max(0, dummy.stunTimer - dt);
-      screenShake = Math.max(0, screenShake - dt * 35);
-    }
-
-    function drawDummy(isAttacking, attackSide, attackProgress) {
-      const cx = canvas.width * 0.5;
-      const baseY = canvas.height * 0.96;
-      const scale = Math.min(canvas.width, canvas.height) / 540;
-
-      ctx.save();
-      ctx.strokeStyle = "rgba(255,255,255,0.08)";
-      ctx.lineWidth = 4 * scale;
-      [0.32, 0.48, 0.64].forEach((r) => {
-        ctx.beginPath();
-        ctx.moveTo(0, canvas.height * r);
-        ctx.lineTo(canvas.width, canvas.height * r);
-        ctx.stroke();
-      });
-
-      ctx.translate(cx, baseY);
-      ctx.rotate(dummy.tiltX * 0.22);
-
-      // Base/mola
-      ctx.fillStyle = "#21262d";
-      ctx.fillRect(-26 * scale, -40 * scale, 52 * scale, 45 * scale);
-      ctx.fillStyle = "#30363d";
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 75 * scale, 18 * scale, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Tronco
-      const bodyY = -245 * scale + dummy.recoilY * scale;
-      ctx.fillStyle = dummy.hitFlash > 0 ? "#ff8787" : "#2f3640";
-      ctx.strokeStyle = "#161b22";
-      ctx.lineWidth = 4 * scale;
-      ctx.beginPath();
-      ctx.roundRect(-82 * scale, bodyY, 164 * scale, 210 * scale, 48 * scale);
-      ctx.fill();
-      ctx.stroke();
-
-      // Colete de sparring
-      ctx.fillStyle = dummy.hitFlash > 0 ? "#ffd8a8" : "#c92a2a";
-      ctx.beginPath();
-      ctx.roundRect(-72 * scale, bodyY + 35 * scale, 144 * scale, 95 * scale, 24 * scale);
-      ctx.fill();
-
-      ctx.strokeStyle = "rgba(0,0,0,0.28)";
-      ctx.lineWidth = 3 * scale;
-      ctx.beginPath();
-      ctx.moveTo(0, bodyY + 35 * scale);
-      ctx.lineTo(0, bodyY + 130 * scale);
-      ctx.stroke();
-
-      // Pescoço
-      ctx.fillStyle = "#1f2328";
-      ctx.fillRect(-22 * scale, bodyY - 28 * scale, 44 * scale, 34 * scale);
-
-      // Cabeça
-      const hx = dummy.headHitX * scale;
-      const hy = bodyY - 78 * scale + dummy.headHitY * scale;
-      ctx.save();
-      ctx.translate(hx, hy);
-      ctx.fillStyle = dummy.hitFlash > 0 ? "#fff" : "#d9a077";
-      ctx.strokeStyle = "#161b22";
-      ctx.lineWidth = 4 * scale;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 52 * scale, 60 * scale, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Capacete
-      ctx.fillStyle = currentDiff === "hard" ? "#c92a2a" : (currentDiff === "easy" ? "#2b8a3e" : "#1c7ed6");
-      ctx.beginPath();
-      ctx.arc(0, -10 * scale, 54 * scale, Math.PI, Math.PI * 2);
-      ctx.lineTo(54 * scale, 10 * scale);
-      ctx.lineTo(36 * scale, 10 * scale);
-      ctx.lineTo(36 * scale, -18 * scale);
-      ctx.lineTo(-36 * scale, -18 * scale);
-      ctx.lineTo(-36 * scale, 10 * scale);
-      ctx.lineTo(-54 * scale, 10 * scale);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Olhos
-      ctx.strokeStyle = "#161b22";
-      ctx.fillStyle = "#161b22";
-      ctx.lineWidth = 3.5 * scale;
-      if (dummy.stunTimer > 0) {
-        [-18, 18].forEach((ex) => {
-          ctx.beginPath();
-          ctx.moveTo((ex - 7) * scale, -4 * scale);
-          ctx.lineTo((ex + 7) * scale, 10 * scale);
-          ctx.moveTo((ex + 7) * scale, -4 * scale);
-          ctx.lineTo((ex - 7) * scale, 10 * scale);
-          ctx.stroke();
-        });
-      } else {
-        [-18, 18].forEach((ex) => {
-          ctx.beginPath();
-          ctx.arc(ex * scale, 3 * scale, 5 * scale, 0, Math.PI * 2);
-          ctx.fill();
-        });
-      }
-
-      // Boca
-      ctx.beginPath();
-      ctx.arc(0, 26 * scale, 14 * scale, dummy.stunTimer > 0 ? Math.PI : 0.15, dummy.stunTimer > 0 ? Math.PI * 2 : Math.PI - 0.15);
-      ctx.stroke();
-      ctx.restore();
-
-      // Luvas do boneco
-      [-1, 1].forEach((side) => {
-        const isPunchingArm = isAttacking && attackSide === side;
-        let gx = side * 98 * scale;
-        let gy = bodyY + 12 * scale;
-        let gr = 32 * scale;
-
-        if (isPunchingArm) {
-          const p = 1 - attackProgress;
-          gx = side * (98 - p * 60) * scale;
-          gy = (bodyY + 12 + p * 35) * scale;
-          gr = (32 + p * 48) * scale;
-        }
-
-        ctx.beginPath();
-        ctx.arc(gx, gy, gr, 0, Math.PI * 2);
-        ctx.fillStyle = isPunchingArm ? "#ff2a2a" : "#e03131";
-        ctx.fill();
-        ctx.lineWidth = isPunchingArm ? 6 * scale : 4 * scale;
-        ctx.strokeStyle = isPunchingArm ? "#fff3bf" : "#161b22";
-        ctx.stroke();
-      });
-
-      ctx.restore();
-    }
-
-    function resetGame() {
-      score = 0;
-      combo = 0;
-      timeLeft = 60;
-      targets = [];
-      effects = [];
-      incomingAttack = null;
-      dummy.tiltX = 0;
-      dummy.tiltVel = 0;
-      dummy.recoilY = 0;
-      dummy.headHitX = 0;
-      dummy.headHitY = 0;
-      scoreEl.textContent = score;
-      comboEl.textContent = combo;
-      timerEl.textContent = timeLeft;
-
-      if (timerInterval) clearInterval(timerInterval);
-      timerInterval = setInterval(() => {
-        if (!running) return;
-        timeLeft--;
-        timerEl.textContent = timeLeft;
-        if (timeLeft <= 0) endGame();
-      }, 1000);
-    }
-
-    function endGame() {
-      running = false;
-      clearInterval(timerInterval);
-      overlay.classList.remove("hidden");
-      overlay.querySelector("h1").textContent = "FIM DE ROUND!";
-      overlay.querySelector("p").innerHTML = `Nível: <b>${DIFFICULTIES[currentDiff].label}</b><br>Pontuação final: <b>${score} pontos</b>`;
-      startBtn.textContent = "Jogar Novamente";
-      statusText.textContent = "Respire fundo e escolha o próximo round.";
-    }
-
-    function getMirroredPoint(lm) {
-      return {
-        x: (1 - lm.x) * canvas.width,
-        y: lm.y * canvas.height
-      };
-    }
-
-    function updateAndDrawGame(dt, landmarks) {
-      const cfg = DIFFICULTIES[currentDiff];
-      updateDummy(dt);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      ctx.save();
-      if (screenShake > 0.5) {
-        ctx.translate(
-          (Math.random() - 0.5) * screenShake * 2,
-          (Math.random() - 0.5) * screenShake * 2
-        );
-      }
-
-      if (targets.length === 0 && !incomingAttack) {
-        if (Math.random() < cfg.attackChance) spawnIncomingAttack();
-        else spawnTarget();
-      }
-
-      const atkProgress = incomingAttack
-        ? Math.max(0, incomingAttack.timer / incomingAttack.maxTimer)
-        : 1;
-
-      drawDummy(Boolean(incomingAttack), incomingAttack?.side || 1, atkProgress);
-
-      let isGuarding = false;
-
-      if (landmarks && landmarks.length > 0) {
-        const pose = landmarks[0];
-        const nose = getMirroredPoint(pose[0]);
-        const leftHand = getMirroredPoint(pose[15]);
-        const rightHand = getMirroredPoint(pose[16]);
-
-        const leftSpeed = prevHands.left
-          ? Math.hypot(leftHand.x - prevHands.left.x, leftHand.y - prevHands.left.y) / dt
-          : 0;
-        const rightSpeed = prevHands.right
-          ? Math.hypot(rightHand.x - prevHands.right.x, rightHand.y - prevHands.right.y) / dt
-          : 0;
-
-        prevHands.left = leftHand;
-        prevHands.right = rightHand;
-
-        const dLeftFace = Math.hypot(leftHand.x - nose.x, leftHand.y - nose.y);
-        const dRightFace = Math.hypot(rightHand.x - nose.x, rightHand.y - nose.y);
-        isGuarding = dLeftFace < canvas.height * 0.25 && dRightFace < canvas.height * 0.25;
-
-        const hands = [
-          { pt: leftHand, speed: leftSpeed },
-          { pt: rightHand, speed: rightSpeed }
-        ];
-        const minPunchSpeed = canvas.width * cfg.minPunchSpeedFactor;
-
-        for (let i = targets.length - 1; i >= 0; i--) {
-          const t = targets[i];
-          const hit = hands.some(
-            (h) =>
-              h.speed > minPunchSpeed &&
-              Math.hypot(h.pt.x - t.x, h.pt.y - t.y) < t.r + 30
-          );
-          if (hit) {
-            combo++;
-            const pts = Math.round((100 + combo * 10) * cfg.scoreMult);
-            score += pts;
-            scoreEl.textContent = score;
-            comboEl.textContent = combo;
-            hitDummy(t.zone, t.dir);
-            playTone(t.zone === "head" ? 260 : 160, 0.09, "sawtooth", 0.24);
-            addEffect(t.x, t.y, `+${pts}`, "#00ff88");
-            targets.splice(i, 1);
-          }
-        }
-
-        const drawGlove = (pt, speed) => {
-          const punching = speed > canvas.width * 0.65;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, punching ? 30 : 22, 0, Math.PI * 2);
-          ctx.fillStyle = isGuarding ? "#2ea043" : (punching ? "#ff4d4f" : "#ffffff");
-          ctx.fill();
-          ctx.lineWidth = 4;
-          ctx.strokeStyle = "#0d1117";
-          ctx.stroke();
-        };
-        drawGlove(leftHand, leftSpeed);
-        drawGlove(rightHand, rightSpeed);
-      }
-
-      // Alvos
-      for (let i = targets.length - 1; i >= 0; i--) {
-        const t = targets[i];
-        t.life -= dt;
-        if (t.life <= 0) {
-          combo = 0;
-          comboEl.textContent = combo;
-          addEffect(t.x, t.y, "ERROU", "#ff4d4f");
-          targets.splice(i, 1);
-          continue;
-        }
-        const pct = t.life / t.maxLife;
-        ctx.beginPath();
-        ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(13, 17, 23, 0.45)";
-        ctx.fill();
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = t.color;
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(t.x, t.y, t.r + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = "#ffffff";
-        ctx.stroke();
-
-        ctx.fillStyle = "#fff";
-        ctx.font = "bold 14px system-ui";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(t.label, t.x, t.y);
-      }
-
-      // Ataque do boneco
-      if (incomingAttack) {
-        incomingAttack.timer -= dt;
-        const pct = Math.max(0, incomingAttack.timer / incomingAttack.maxTimer);
-
-        ctx.strokeStyle = isGuarding ? "#2ea043" : "#ff4d4f";
-        ctx.lineWidth = 12;
-        ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
-        ctx.fillStyle = isGuarding ? "#2ea043" : "#ff4d4f";
-        ctx.font = "bold 32px system-ui";
-        ctx.textAlign = "center";
-        ctx.fillText(
-          isGuarding ? "🛡️ GUARDA ATIVA!" : "⚠️ DEFENDA! MÃOS NO ROSTO",
-          canvas.width / 2,
-          canvas.height * 0.88
-        );
-
-        if (pct <= 0) {
-          if (isGuarding) {
-            const blockPts = Math.round(150 * cfg.scoreMult);
-            score += blockPts;
-            combo++;
-            playTone(520, 0.12, "triangle", 0.2);
-            addEffect(canvas.width / 2, canvas.height / 2, `BLOQUEIO +${blockPts}`, "#2ea043");
-          } else {
-            combo = 0;
-            screenShake = 12;
-            playTone(90, 0.25, "square", 0.25);
-            addEffect(canvas.width / 2, canvas.height / 2, "GOLPEADO!", "#ff4d4f");
-          }
-          scoreEl.textContent = score;
-          comboEl.textContent = combo;
-          incomingAttack = null;
-        }
-      }
-
-      // Efeitos de texto
-      for (let i = effects.length - 1; i >= 0; i--) {
-        const ef = effects[i];
-        ef.life -= dt;
-        ef.y -= 45 * dt;
-        if (ef.life <= 0) {
-          effects.splice(i, 1);
-          continue;
-        }
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, ef.life / 0.65);
-        ctx.fillStyle = ef.color;
-        ctx.font = "bold 26px system-ui";
-        ctx.textAlign = "center";
-        ctx.fillText(ef.text, ef.x, ef.y);
-        ctx.restore();
-      }
-
-      ctx.restore();
-    }
-
-    let lastFrameTime = performance.now();
-    function loop() {
-      if (!running) return;
+    // ---------------- Loop Principal ----------------
+    let lastTime = performance.now();
+    function animate() {
+      requestAnimationFrame(animate);
       const now = performance.now();
-      const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
-      lastFrameTime = now;
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
 
-      let landmarks = null;
-      if (video.currentTime !== lastVideoTime) {
-        lastVideoTime = video.currentTime;
-        const result = poseLandmarker.detectForVideo(video, now);
-        landmarks = result.landmarks;
+      // Atualiza partículas
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.userData.life -= dt;
+        if (p.userData.life <= 0) {
+          scene.remove(p);
+          particles.splice(i, 1);
+          continue;
+        }
+        p.userData.vel.y -= 9.5 * dt;
+        p.position.addScaledVector(p.userData.vel, dt);
+        p.scale.setScalar(p.userData.life / 0.42);
       }
-      updateAndDrawGame(dt, landmarks);
-      requestAnimationFrame(loop);
+
+      // Física de mola do boneco
+      const k = 42, damp = 7.2;
+      dummyPhys.tiltVelZ += (-k * dummyPhys.tiltZ - damp * dummyPhys.tiltVelZ) * dt;
+      dummyPhys.tiltZ += dummyPhys.tiltVelZ * dt;
+      dummyPhys.tiltVelX += (-k * dummyPhys.tiltX - damp * dummyPhys.tiltVelX) * dt;
+      dummyPhys.tiltX += dummyPhys.tiltVelX * dt;
+      dummyPhys.headPitch *= Math.pow(0.02, dt);
+      dummyPhys.headYaw *= Math.pow(0.02, dt);
+
+      torsoGroup.rotation.z = dummyPhys.tiltZ;
+      torsoGroup.rotation.x = dummyPhys.tiltX;
+      headGroup.rotation.x = dummyPhys.headPitch;
+      headGroup.rotation.y = dummyPhys.headYaw;
+
+      // Flash de dano no boneco
+      if (dummyPhys.hitFlash > 0) {
+        dummyPhys.hitFlash -= dt;
+        skinMat.emissive.setHex(0x661111);
+      } else {
+        skinMat.emissive.setHex(0x000000);
+      }
+
+      // Animação de KO
+      if (dummyPhys.isKO) {
+        dummyPhys.koProgress = Math.min(1, dummyPhys.koProgress + dt * 2.2);
+        boxerRoot.rotation.x = -dummyPhys.koProgress * (Math.PI * 0.48);
+        boxerRoot.position.y = dummyPhys.koProgress * 0.2;
+      } else {
+        // Respiração sutil
+        torsoGroup.position.y = 0.88 + Math.sin(now * 0.004) * 0.015;
+      }
+
+      // Processa webcam + gameplay
+      let isGuarding = false;
+      let isDodging = false;
+
+      if (running && !dummyPhys.isKO) {
+        const cfg = DIFFICULTIES[currentDiff];
+
+        // Spawner
+        if (!activeTarget && !incomingAttack) {
+          if (Math.random() < cfg.attackChance) spawnIncomingAttack();
+          else spawnTarget();
+        }
+
+        // Animação do alvo
+        if (activeTarget) {
+          activeTarget.life -= dt;
+          const pct = Math.max(0, activeTarget.life / activeTarget.maxLife);
+          targetMesh.scale.setScalar(0.75 + pct * 0.45);
+          targetMesh.lookAt(camera.position);
+          if (activeTarget.life <= 0) {
+            combo = 0;
+            activeTarget = null;
+            targetMesh.visible = false;
+            updateHUD();
+          }
+        }
+
+        // Rastreamento MediaPipe
+        if (video.currentTime !== lastVideoTime) {
+          lastVideoTime = video.currentTime;
+          const res = poseLandmarker.detectForVideo(video, now);
+          if (res.landmarks && res.landmarks.length > 0) {
+            poseStatus.textContent = "Corpo detectado";
+            const lm = res.landmarks[0];
+            const nose = lm[0];
+            const lWrist = lm[15];
+            const rWrist = lm[16];
+
+            // Mapeia mãos espelhadas para 3D na frente da câmera
+            const mapHand = (w) => {
+              const x = (0.5 - w.x) * 2.1;
+              const y = 1.95 - (w.y - 0.35) * 1.9;
+              const z = Math.max(-0.9, Math.min(1.3, 1.1 + w.z * 2.2));
+              return new THREE.Vector3(x, y, z);
+            };
+
+            const newL = mapHand(lWrist);
+            const newR = mapHand(rWrist);
+
+            let speedL = 0, speedR = 0;
+            if (prevHandPos.hasPrev) {
+              speedL = newL.distanceTo(prevHandPos.left) / Math.max(dt, 0.016);
+              speedR = newR.distanceTo(prevHandPos.right) / Math.max(dt, 0.016);
+            }
+            prevHandPos.left.copy(newL);
+            prevHandPos.right.copy(newR);
+            prevHandPos.hasPrev = true;
+
+            playerLeftGlove.position.lerp(newL, 0.55);
+            playerRightGlove.position.lerp(newR, 0.55);
+
+            // Verifica guarda (mãos próximas ao rosto)
+            const dLF = Math.hypot(lWrist.x - nose.x, lWrist.y - nose.y);
+            const dRF = Math.hypot(rWrist.x - nose.x, rWrist.y - nose.y);
+            isGuarding = dLF < 0.19 && dRF < 0.19;
+
+            // Verifica esquiva lateral (cabeça inclinada do centro)
+            const leanOffset = nose.x - 0.5;
+            isDodging = Math.abs(leanOffset) > 0.15;
+
+            // Move levemente a câmera com sua cabeça (paralaxe)
+            camera.position.x = THREE.MathUtils.lerp(camera.position.x, -leanOffset * 1.4, 0.15);
+
+            // Cor das luvas do jogador
+            const gColor = isGuarding ? 0x2ea043 : 0xf8f9fa;
+            playerLeftGlove.material.color.setHex(gColor);
+            playerRightGlove.material.color.setHex(gColor);
+
+            playerStateEl.textContent = isGuarding ? "🛡️" : (isDodging ? "💨" : "");
+
+            // Colisão do soco com o alvo
+            if (activeTarget) {
+              const hitL = speedL > cfg.minPunchSpeed && Math.hypot(newL.x - activeTarget.pos.x, newL.y - activeTarget.pos.y) < 0.52;
+              const hitR = speedR > cfg.minPunchSpeed && Math.hypot(newR.x - activeTarget.pos.x, newR.y - activeTarget.pos.y) < 0.52;
+              if (hitL || hitR) {
+                const side = hitL ? 1 : -1;
+                hitDummy(activeTarget.zone, side);
+              }
+            }
+          } else {
+            poseStatus.textContent = "Enquadre seu tronco";
+          }
+        }
+
+        // Animação e resolução do ataque inimigo
+        const resetArm = (arm, side) => {
+          arm.armGroup.position.lerp(new THREE.Vector3(side * 0.44, 0.62, 0.08), 0.18);
+          arm.glove.material.emissive.setHex(0x000000);
+        };
+
+        if (incomingAttack) {
+          incomingAttack.timer -= dt;
+          const p = 1 - Math.max(0, incomingAttack.timer / incomingAttack.maxTimer);
+          const atkArm = incomingAttack.side === -1 ? enemyLeftArm : enemyRightArm;
+          const otherArm = incomingAttack.side === -1 ? enemyRightArm : enemyLeftArm;
+          resetArm(otherArm, -incomingAttack.side);
+
+          // Braço recua e depois avança em direção à câmera
+          const zPush = p < 0.45 ? -0.15 : (p - 0.45) * 3.1;
+          atkArm.armGroup.position.set(incomingAttack.side * 0.38, 0.62, 0.08 + zPush);
+          atkArm.glove.material.emissive.setHex(0xff2222);
+
+          if (incomingAttack.timer <= 0) {
+            if (isDodging || isGuarding) {
+              const bonus = isDodging ? 200 : 120;
+              score += Math.round(bonus * cfg.scoreMult);
+              combo++;
+              playTone(540, 0.14, "triangle", 0.2);
+              flashScreen("rgba(46,160,67,0.35)");
+              showCallout(isDodging ? `💨 ESQUIVA! +${bonus}` : `🛡️ BLOQUEIO! +${bonus}`, "#56d364", 800);
+            } else {
+              playerHp = Math.max(0, playerHp - cfg.enemyDamage);
+              combo = 0;
+              screenShake = 0.22;
+              playTone(85, 0.28, "square", 0.25);
+              flashScreen("rgba(255,77,79,0.55)");
+              showCallout("💥 GOLPEADO!", "#ff4d4f", 800);
+            }
+            incomingAttack = null;
+            updateHUD();
+
+            if (playerHp <= 0) {
+              playBell();
+              endGame("DERROTA! VOCÊ CAIU");
+            }
+          }
+        } else {
+          resetArm(enemyLeftArm, -1);
+          resetArm(enemyRightArm, 1);
+        }
+      }
+
+      // Tremor de câmera
+      if (screenShake > 0.005) {
+        camera.position.y = baseCamPos.y + (Math.random() - 0.5) * screenShake;
+        camera.position.z = baseCamPos.z + (Math.random() - 0.5) * screenShake;
+        screenShake *= Math.pow(0.01, dt);
+      } else {
+        camera.position.y = baseCamPos.y;
+        camera.position.z = baseCamPos.z;
+      }
+
+      renderer.render(scene, camera);
     }
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
 
     startBtn.addEventListener("click", async () => {
       if (audioCtx.state === "suspended") audioCtx.resume();
       if (!video.srcObject) {
         try {
           await startCamera();
-        } catch (e) {
+        } catch (err) {
           statusText.textContent = "Permissão de câmera negada ou webcam não encontrada.";
           return;
         }
       }
       overlay.classList.add("hidden");
+      playBell();
       resetGame();
       running = true;
-      lastFrameTime = performance.now();
-      requestAnimationFrame(loop);
     });
 
     initAI();
+    animate();
   </script>
 </body>
 </html>
