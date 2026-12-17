@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Webcam Ring Boxing</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0d1117;
+      color: #fff;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+    .game-container {
+      position: relative;
+      width: min(96vw, 960px);
+      aspect-ratio: 16 / 9;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #161b22;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.65);
+      border: 2px solid #30363d;
+    }
+    video, canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    video {
+      transform: scaleX(-1);
+      opacity: 0.35;
+    }
+    .hud {
+      position: absolute;
+      top: 12px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 10;
+      text-shadow: 0 2px 6px rgba(0,0,0,0.8);
+    }
+    .badge {
+      background: rgba(13, 17, 23, 0.78);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      border: 1px solid rgba(255,255,255,0.12);
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(13, 17, 23, 0.85);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      z-index: 20;
+      text-align: center;
+      padding: 20px;
+    }
+    .overlay h1 { font-size: 2rem; color: #ff4d4f; letter-spacing: 1px; }
+    .overlay p { max-width: 480px; color: #c9d1d9; line-height: 1.5; }
+    button {
+      background: #ff4d4f;
+      color: #fff;
+      border: none;
+      padding: 12px 28px;
+      border-radius: 10px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.1s, background 0.2s;
+    }
+    button:hover { background: #ff6b6d; transform: scale(1.03); }
+    button:disabled { background: #484f58; cursor: not-allowed; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <div class="game-container">
+    <video id="webcam" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+
+    <div class="hud">
+      <div class="badge">🥊 Pontos: <span id="score">0</span></div>
+      <div class="badge">⏱️ <span id="timer">60</span>s</div>
+      <div class="badge">🔥 Combo: <span id="combo">0</span>x</div>
+    </div>
+
+    <div id="overlay" class="overlay">
+      <h1>RING BOXING</h1>
+      <p>
+        Fique a cerca de 1,5m a 2m da câmera com boa iluminação.<br>
+        Dê <b>jabs e ganchos</b> nos alvos brilhantes e traga as mãos perto do rosto para <b>defender</b> ataques vermelhos.
+      </p>
+      <button id="startBtn" disabled>Carregando IA...</button>
+      <small id="statusText" style="color:#8b949e;">Inicializando MediaPipe Pose Landmarker...</small>
+    </div>
+  </div>
+
+  <script type="module">
+    import {
+      FilesetResolver,
+      PoseLandmarker
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+    const video = document.getElementById("webcam");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const overlay = document.getElementById("overlay");
+    const startBtn = document.getElementById("startBtn");
+    const statusText = document.getElementById("statusText");
+    const scoreEl = document.getElementById("score");
+    const timerEl = document.getElementById("timer");
+    const comboEl = document.getElementById("combo");
+
+    let poseLandmarker = null;
+    let running = false;
+    let lastVideoTime = -1;
+
+    // Estado do jogo
+    let score = 0;
+    let combo = 0;
+    let timeLeft = 60;
+    let timerInterval = null;
+    let targets = [];
+    let effects = [];
+    let incomingAttack = null; // ataque do adversário para defender
+
+    // Rastreamento de velocidade das mãos
+    const prevHands = {
+      left: null,
+      right: null
+    };
+
+    // Audio simples via Web Audio API
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playTone(freq, duration = 0.09, type = "triangle", gainVal = 0.25) {
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(40, audioCtx.currentTime + duration);
+      gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    }
+
+    async function initAI() {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+        poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
+            delegate: "GPU"
+          },
+          runningMode: "VIDEO",
+          numPoses: 1
+        });
+        statusText.textContent = "IA pronta! Clique para ativar a câmera e lutar.";
+        startBtn.textContent = "Começar Round";
+        startBtn.disabled = false;
+      } catch (err) {
+        console.error(err);
+        statusText.textContent = "Erro ao carregar o modelo de IA. Verifique sua conexão.";
+      }
+    }
+
+    async function startCamera() {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 960, height: 540, facingMode: "user" },
+        audio: false
+      });
+      video.srcObject = stream;
+      return new Promise((resolve) => {
+        video.onloadedmetadata = () => {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          resolve();
+        };
+      });
+    }
+
+    function spawnTarget() {
+      const spots = [
+        { x: 0.32, y: 0.30, label: "JAB", color: "#00e5ff" },
+        { x: 0.68, y: 0.30, label: "DIRETO", color: "#00e5ff" },
+        { x: 0.28, y: 0.56, label: "GANCHO", color: "#ffb703" },
+        { x: 0.72, y: 0.56, label: "GANCHO", color: "#ffb703" },
+        { x: 0.50, y: 0.36, label: "CRUZADO", color: "#ff4d4f" }
+      ];
+      const pick = spots[Math.floor(Math.random() * spots.length)];
+      targets.push({
+        x: pick.x * canvas.width,
+        y: pick.y * canvas.height,
+        r: Math.min(canvas.width, canvas.height) * 0.095,
+        label: pick.label,
+        color: pick.color,
+        life: 2.2,
+        maxLife: 2.2
+      });
+    }
+
+    function spawnIncomingAttack() {
+      incomingAttack = {
+        timer: 1.6,
+        maxTimer: 1.6
+      };
+    }
+
+    function addEffect(x, y, text, color) {
+      effects.push({ x, y, text, color, life: 0.65 });
+    }
+
+    function resetGame() {
+      score = 0;
+      combo = 0;
+      timeLeft = 60;
+      targets = [];
+      effects = [];
+      incomingAttack = null;
+      scoreEl.textContent = score;
+      comboEl.textContent = combo;
+      timerEl.textContent = timeLeft;
+
+      if (timerInterval) clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        if (!running) return;
+        timeLeft--;
+        timerEl.textContent = timeLeft;
+        if (timeLeft <= 0) endGame();
+      }, 1000);
+    }
+
+    function endGame() {
+      running = false;
+      clearInterval(timerInterval);
+      overlay.classList.remove("hidden");
+      overlay.querySelector("h1").textContent = "FIM DE ROUND!";
+      overlay.querySelector("p").innerHTML = `Sua pontuação final: <b>${score} pontos</b>`;
+      startBtn.textContent = "Jogar Novamente";
+      statusText.textContent = "Respire fundo e mande outro round.";
+    }
+
+    function getMirroredPoint(lm) {
+      return {
+        x: (1 - lm.x) * canvas.width,
+        y: lm.y * canvas.height
+      };
+    }
+
+    function updateAndDrawGame(dt, landmarks) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Spawner de alvos
+      if (targets.length === 0 && !incomingAttack) {
+        if (Math.random() < 0.22) spawnIncomingAttack();
+        else spawnTarget();
+      }
+
+      let leftHand = null;
+      let rightHand = null;
+      let nose = null;
+      let isGuarding = false;
+
+      if (landmarks && landmarks.length > 0) {
+        const pose = landmarks[0];
+        nose = getMirroredPoint(pose[0]);
+        // Usa os pulsos (15 e 16) e calcula velocidade
+        leftHand = getMirroredPoint(pose[15]);
+        rightHand = getMirroredPoint(pose[16]);
+
+        const leftSpeed = prevHands.left
+          ? Math.hypot(leftHand.x - prevHands.left.x, leftHand.y - prevHands.left.y) / dt
+          : 0;
+        const rightSpeed = prevHands.right
+          ? Math.hypot(rightHand.x - prevHands.right.x, rightHand.y - prevHands.right.y) / dt
+          : 0;
+
+        prevHands.left = leftHand;
+        prevHands.right = rightHand;
+
+        // Verifica se está em guarda (duas mãos próximas ao rosto)
+        const dLeftFace = Math.hypot(leftHand.x - nose.x, leftHand.y - nose.y);
+        const dRightFace = Math.hypot(rightHand.x - nose.x, rightHand.y - nose.y);
+        isGuarding = dLeftFace < canvas.height * 0.24 && dRightFace < canvas.height * 0.24;
+
+        // Desenha luvas virtuais
+        const drawGlove = (pt, speed, label) => {
+          const punching = speed > canvas.width * 0.65;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, punching ? 30 : 22, 0, Math.PI * 2);
+          ctx.fillStyle = isGuarding ? "#2ea043" : (punching ? "#ff4d4f" : "#ffffff");
+          ctx.fill();
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = "#0d1117";
+          ctx.stroke();
+        };
+        drawGlove(leftHand, leftSpeed, "L");
+        drawGlove(rightHand, rightSpeed, "R");
+
+        // Checa colisão com alvos (com velocidade mínima de soco)
+        const hands = [
+          { pt: leftHand, speed: leftSpeed },
+          { pt: rightHand, speed: rightSpeed }
+        ];
+        const minPunchSpeed = canvas.width * 0.35;
+
+        for (let i = targets.length - 1; i >= 0; i--) {
+          const t = targets[i];
+          const hit = hands.some(
+            (h) =>
+              h.speed > minPunchSpeed &&
+              Math.hypot(h.pt.x - t.x, h.pt.y - t.y) < t.r + 28
+          );
+          if (hit) {
+            combo++;
+            const pts = 100 + combo * 10;
+            score += pts;
+            scoreEl.textContent = score;
+            comboEl.textContent = combo;
+            playTone(220, 0.08, "sawtooth", 0.22);
+            addEffect(t.x, t.y, `+${pts}`, "#00ff88");
+            targets.splice(i, 1);
+          }
+        }
+      }
+
+      // Atualiza e desenha alvos
+      for (let i = targets.length - 1; i >= 0; i--) {
+        const t = targets[i];
+        t.life -= dt;
+        if (t.life <= 0) {
+          combo = 0;
+          comboEl.textContent = combo;
+          addEffect(t.x, t.y, "ERROU", "#ff4d4f");
+          targets.splice(i, 1);
+          continue;
+        }
+        const pct = t.life / t.maxLife;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(13, 17, 23, 0.55)";
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = t.color;
+        ctx.stroke();
+
+        // Anel regressivo
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, t.r + 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 18px system-ui";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(t.label, t.x, t.y);
+      }
+
+      // Ataque inimigo (para defender levantando a guarda)
+      if (incomingAttack) {
+        incomingAttack.timer -= dt;
+        const pct = Math.max(0, incomingAttack.timer / incomingAttack.maxTimer);
+
+        ctx.save();
+        ctx.strokeStyle = isGuarding ? "#2ea043" : "#ff4d4f";
+        ctx.lineWidth = 14;
+        ctx.strokeRect(7, 7, canvas.width - 14, canvas.height - 14);
+        ctx.fillStyle = isGuarding ? "#2ea043" : "#ff4d4f";
+        ctx.font = "bold 36px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText(
+          isGuarding ? "🛡️ GUARDA ATIVA!" : "⚠️ DEFENDA! MÃOS NO ROSTO",
+          canvas.width / 2,
+          canvas.height * 0.85
+        );
+        ctx.restore();
+
+        if (pct <= 0) {
+          if (isGuarding) {
+            score += 150;
+            combo++;
+            playTone(520, 0.12, "triangle", 0.2);
+            addEffect(canvas.width / 2, canvas.height / 2, "BLOQUEIO +150", "#2ea043");
+          } else {
+            combo = 0;
+            playTone(90, 0.25, "square", 0.25);
+            addEffect(canvas.width / 2, canvas.height / 2, "GOLPEADO!", "#ff4d4f");
+          }
+          scoreEl.textContent = score;
+          comboEl.textContent = combo;
+          incomingAttack = null;
+        }
+      }
+
+      // Efeitos de texto
+      for (let i = effects.length - 1; i >= 0; i--) {
+        const ef = effects[i];
+        ef.life -= dt;
+        ef.y -= 45 * dt;
+        if (ef.life <= 0) {
+          effects.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ef.life / 0.65);
+        ctx.fillStyle = ef.color;
+        ctx.font = "bold 26px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText(ef.text, ef.x, ef.y);
+        ctx.restore();
+      }
+    }
+
+    let lastFrameTime = performance.now();
+    function loop() {
+      if (!running) return;
+      const now = performance.now();
+      const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+      lastFrameTime = now;
+
+      let landmarks = null;
+      if (video.currentTime !== lastVideoTime) {
+        lastVideoTime = video.currentTime;
+        const result = poseLandmarker.detectForVideo(video, now);
+        landmarks = result.landmarks;
+      }
+      updateAndDrawGame(dt, landmarks);
+      requestAnimationFrame(loop);
+    }
+
+    startBtn.addEventListener("click", async () => {
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      if (!video.srcObject) {
+        try {
+          await startCamera();
+        } catch (e) {
+          statusText.textContent = "Permissão de câmera negada ou webcam não encontrada.";
+          return;
+        }
+      }
+      overlay.classList.add("hidden");
+      resetGame();
+      running = true;
+      lastFrameTime = performance.now();
+      requestAnimationFrame(loop);
+    });
+
+    initAI();
+  </script>
+</body>
+</html>
