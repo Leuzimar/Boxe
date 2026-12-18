@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#10172b">
   <title>Corrida Corporal 3D</title>
   <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
   <script type="importmap">
     {
       "imports": {
@@ -65,6 +66,52 @@
         <div id="cameraPlaceholder">A imagem da webcam aparecerá aqui.</div>
       </div>
       <p class="privacy">A câmera é processada no seu navegador. Nenhum vídeo é enviado para um servidor pelo jogo.</p>
+    </section>
+      <section class="ai-panel" id="aiPanel">
+      <div class="camera-heading">
+        <div>
+          <h2>Laboratório de IA (TensorFlow.js)</h2>
+          <p>Grave ~2,5 s de cada movimento para treinar um modelo adaptado ao seu corpo e câmera.</p>
+        </div>
+        <span id="aiStatus" class="pill">Modelo não treinado</span>
+      </div>
+
+      <div class="ai-classes">
+        <button class="ai-class" data-label="idle">
+          <span class="prob-fill" id="prob-idle"></span>
+          <strong>Parado</strong><small id="count-idle">0</small>
+        </button>
+        <button class="ai-class" data-label="run">
+          <span class="prob-fill" id="prob-run"></span>
+          <strong>Correndo</strong><small id="count-run">0</small>
+        </button>
+        <button class="ai-class" data-label="left">
+          <span class="prob-fill" id="prob-left"></span>
+          <strong>Esquerda</strong><small id="count-left">0</small>
+        </button>
+        <button class="ai-class" data-label="right">
+          <span class="prob-fill" id="prob-right"></span>
+          <strong>Direita</strong><small id="count-right">0</small>
+        </button>
+        <button class="ai-class" data-label="jump">
+          <span class="prob-fill" id="prob-jump"></span>
+          <strong>Pular</strong><small id="count-jump">0</small>
+        </button>
+        <button class="ai-class" data-label="crouch">
+          <span class="prob-fill" id="prob-crouch"></span>
+          <strong>Agachar</strong><small id="count-crouch">0</small>
+        </button>
+      </div>
+
+      <div class="ai-actions">
+        <button id="trainBtn" class="primary" disabled>Treinar IA</button>
+        <button id="aiModeBtn" class="secondary" disabled>Usando: Heurística</button>
+        <button id="exportDataBtn" class="secondary">Exportar JSON</button>
+        <button id="importDataBtn" class="secondary">Importar JSON</button>
+        <input id="importFile" type="file" accept=".json,application/json" hidden>
+        <button id="clearAiBtn" class="secondary">Limpar</button>
+      </div>
+      <p id="trainProgress" class="hint">Clique em cada movimento acima para gravar (haverá contagem 3-2-1).</p>
     </section>
     <footer>Protótipo experimental • Body Run 3D</footer>
   </main>
