@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Corrida Corporal</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Corrida <span>Corporal</span></h1>
+    <span class="badge" id="badgeEtapa">Etapa 1 · Webcam</span>
+  </header>
+
+  <main class="layout">
+    <section class="panel camera-panel">
+      <div class="video-wrap" id="videoWrap">
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div class="video-placeholder" id="placeholder">
+          <p>Câmera desligada</p>
+          <small>Clique em “Ativar webcam” para começar.</small>
+        </div>
+        <div class="hud">
+          <span class="chip" id="chipStatus"><i class="dot off"></i> Desligada</span>
+          <span class="chip" id="chipFps">-- FPS</span>
+          <span class="chip" id="chipRes">----×----</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="btnAtivar" class="btn primary">Ativar webcam</button>
+        <button id="btnParar" class="btn" disabled>Parar webcam</button>
+      </div>
+    </section>
+
+    <aside class="panel side-panel">
+      <h2>Configurações da câmera</h2>
+
+      <label for="selDispositivo">Dispositivo</label>
+      <select id="selDispositivo" disabled>
+        <option>Nenhuma câmera listada</option>
+      </select>
+
+      <label for="selResolucao">Resolução</label>
+      <select id="selResolucao">
+        <option value="640x480" selected>640 × 480 (recomendado)</option>
+        <option value="1280x720">1280 × 720 (HD)</option>
+        <option value="320x240">320 × 240 (leve)</option>
+      </select>
+
+      <label class="check">
+        <input type="checkbox" id="chkEspelho" checked>
+        Espelhar imagem
+      </label>
+
+      <h2>Mensagens</h2>
+      <ul class="log" id="log"></ul>
+
+      <h2>Próximas etapas</h2>
+      <ol class="steps">
+        <li class="done">1. Página e webcam</li>
+        <li>2. Reconhecimento corporal (MediaPipe)</li>
+        <li>3. Corrida e velocidade</li>
+        <li>4. Ambiente 3D (Three.js)</li>
+        <li>5. Integração corpo → personagem</li>
+        <li>6. Desvios, saltos e obstáculos</li>
+        <li>7. Testes e otimização</li>
+      </ol>
+    </aside>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
